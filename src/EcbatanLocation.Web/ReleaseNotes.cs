@@ -15,6 +15,15 @@ public static class ReleaseNotes
 {
     public static readonly IReadOnlyList<ReleaseNote> All =
     [
+        new("1.9.1", "17/12/2026",
+        [
+            "Le site est de nouveau en ligne après près de trois mois d'interruption.",
+            "Sécurité renforcée pour la création des comptes initiaux.",
+        ]),
+        new("1.9.0", "23/11/2026",
+        [
+            "Le planning peut être consulté depuis un assistant IA (lecture seule).",
+        ]),
         new("1.8.0", "28/06/2026",
         [
             "Réservations « hypothétiques » et location au lit (per-bed).",
