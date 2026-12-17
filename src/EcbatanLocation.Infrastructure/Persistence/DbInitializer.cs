@@ -1,6 +1,9 @@
+using System.Security.Cryptography;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using EcbatanLocation.Domain.Entities;
 using EcbatanLocation.Domain.Enums;
 using EcbatanLocation.Infrastructure.Identity;
@@ -9,6 +12,9 @@ namespace EcbatanLocation.Infrastructure.Persistence;
 
 public static class DbInitializer
 {
+    /// <summary>Configuration key holding the password given to accounts created by the seed.</summary>
+    public const string InitialPasswordKey = "Seed:InitialPassword";
+
     public static async Task InitializeAsync(IServiceProvider serviceProvider)
     {
         using var scope = serviceProvider.CreateScope();
@@ -16,11 +22,14 @@ public static class DbInitializer
         var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
 
+        var initialPassword = scope.ServiceProvider.GetRequiredService<IConfiguration>()[InitialPasswordKey];
+        var logger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(DbInitializer));
+
         await context.Database.MigrateAsync();
 
         await SeedRolesAsync(roleManager);
-        await SeedOwnersAsync(context, userManager);
-        await EnsureAdminsAsync(userManager);
+        await SeedOwnersAsync(context, userManager, initialPassword, logger);
+        await EnsureAdminsAsync(userManager, initialPassword, logger);
         await SeedStudiosAsync(context);
         await SeedPricingGridAsync(context);
         await BackfillPerBedBedCountsAsync(context);
@@ -62,7 +71,10 @@ public static class DbInitializer
     /// dedicated technical admin account "Sylvain" exists with the Admin role.
     /// Runs on every startup so it also upgrades already-seeded databases.
     /// </summary>
-    private static async Task EnsureAdminsAsync(UserManager<ApplicationUser> userManager)
+    private static async Task EnsureAdminsAsync(
+        UserManager<ApplicationUser> userManager,
+        string? initialPassword,
+        ILogger logger)
     {
         var christophe = await userManager.FindByEmailAsync("christophe@ecbatanelocation.fr");
         if (christophe is not null && !await userManager.IsInRoleAsync(christophe, "Admin"))
@@ -80,7 +92,7 @@ public static class DbInitializer
                 EmailConfirmed = true
             };
 
-            var result = await userManager.CreateAsync(sylvain, "Password123!");
+            var result = await CreateSeedUserAsync(userManager, sylvain, initialPassword, logger);
             if (result.Succeeded)
                 await userManager.AddToRoleAsync(sylvain, "Admin");
         }
@@ -88,6 +100,33 @@ public static class DbInitializer
         {
             await userManager.AddToRoleAsync(sylvain, "Admin");
         }
+    }
+
+    /// <summary>
+    /// Creates a seeded account with the configured password. Without one, a random password is
+    /// used and never disclosed: the account stays locked out until an admin resets it, which is
+    /// safer than falling back to a publicly known default.
+    /// </summary>
+    private static async Task<IdentityResult> CreateSeedUserAsync(
+        UserManager<ApplicationUser> userManager,
+        ApplicationUser user,
+        string? initialPassword,
+        ILogger logger)
+    {
+        var hasConfiguredPassword = !string.IsNullOrWhiteSpace(initialPassword);
+        // The "Aa1" prefix guarantees the Identity password policy is met.
+        var password = hasConfiguredPassword ? initialPassword! : $"Aa1{RandomNumberGenerator.GetHexString(32)}";
+
+        var result = await userManager.CreateAsync(user, password);
+
+        if (!result.Succeeded)
+            logger.LogError("Could not create seeded account {Email}: {Errors}",
+                user.Email, string.Join(" ", result.Errors.Select(e => e.Description)));
+        else if (!hasConfiguredPassword)
+            logger.LogWarning("{Key} is not configured: seeded account {Email} was created with a random password.",
+                InitialPasswordKey, user.Email);
+
+        return result;
     }
 
     private static async Task SeedRolesAsync(RoleManager<IdentityRole> roleManager)
@@ -102,7 +141,9 @@ public static class DbInitializer
 
     private static async Task SeedOwnersAsync(
         EcbatanLocationDbContext context,
-        UserManager<ApplicationUser> userManager)
+        UserManager<ApplicationUser> userManager,
+        string? initialPassword,
+        ILogger logger)
     {
         if (await context.Owners.AnyAsync())
             return;
@@ -125,7 +166,7 @@ public static class DbInitializer
                 EmailConfirmed = true
             };
 
-            var result = await userManager.CreateAsync(user, "Password123!");
+            var result = await CreateSeedUserAsync(userManager, user, initialPassword, logger);
             if (result.Succeeded)
             {
                 await userManager.AddToRoleAsync(user, "Owner");

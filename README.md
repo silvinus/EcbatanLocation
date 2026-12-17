@@ -96,7 +96,7 @@ L'application suit les principes DDD (Domain-Driven Design) avec une séparation
 dotnet restore
 
 # Lancer l'application en développement
-dotnet run --project src/EcbatanLocation.Web
+dotnet run --project src/EcbatanLocation.Web -- --Seed:InitialPassword=<mot-de-passe-de-dev>
 ```
 
 L'application est accessible sur `https://localhost:5001` (ou le port configuré).
