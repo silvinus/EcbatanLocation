@@ -33,17 +33,11 @@ nav_order: 6
 2. Cliquer **Create project** > Nom : `ecbatan-location`
 3. Noter le **Project ID** (visible dans l'URL ou dans Project Settings)
 
-### 2. Enregistrer les credentials GHCR
+### 2. Vérifier que l'image GHCR est publique
 
-L'image Docker est stockée sur GitHub Container Registry. Northflank a besoin d'un accès en lecture.
+L'image Docker est stockée sur GitHub Container Registry. Elle est **publique** : Northflank la télécharge sans identifiants.
 
-1. Aller dans **Account** > **Registries** > **Add credentials**
-2. Remplir :
-   - **Name** : `github` (ou un nom de votre choix)
-   - **Registry URL** : `ghcr.io`
-   - **Username** : votre username GitHub
-   - **Password** : un GitHub Personal Access Token (classic) avec le scope `read:packages`
-3. Enregistrer et noter le **Credentials ID** affiché
+Ne pas associer de credentials au service : si leur jeton expire, ghcr.io répond `403 Forbidden` (même pour une image publique) et le service ne démarre plus.
 
 ### 3. Créer le service
 
@@ -71,6 +65,9 @@ Dans le service, aller dans **Environment** > **Runtime variables** :
 |----------|--------|
 | `ASPNETCORE_URLS` | `http://+:8080` |
 | `ConnectionStrings__DefaultConnection` | `Data Source=/data/ecbatanlocation.db` |
+| `Seed__InitialPassword` | Mot de passe initial des comptes créés au premier démarrage (8 caractères min., majuscule, minuscule, chiffre) |
+
+`Seed__InitialPassword` doit être défini **avant** le premier démarrage. Sinon, les comptes sont créés avec un mot de passe aléatoire non communiqué. Changer les mots de passe après la première connexion, puis supprimer la variable.
 
 ### 6. Générer un token API Northflank
 
@@ -86,7 +83,6 @@ Depuis un terminal avec `gh` configuré :
 gh secret set NORTHFLANK_API_KEY
 gh secret set NORTHFLANK_PROJECT_ID
 gh secret set NORTHFLANK_SERVICE_ID
-gh secret set NORTHFLANK_CREDENTIALS_ID
 ```
 
 Chaque commande demande de coller la valeur correspondante.
@@ -98,7 +94,6 @@ Ou manuellement : dépôt GitHub > **Settings** > **Secrets and variables** > **
 | `NORTHFLANK_API_KEY` | Token API Northflank (étape 6) |
 | `NORTHFLANK_PROJECT_ID` | ID du projet (étape 1) |
 | `NORTHFLANK_SERVICE_ID` | ID du service (étape 3) |
-| `NORTHFLANK_CREDENTIALS_ID` | ID des credentials GHCR (étape 2) |
 
 ## Déclencher un déploiement
 
