@@ -326,16 +326,27 @@
             : Owners.FirstOrDefault()?.Id ?? Guid.Empty;
     }
 
-    private void OnOwnerChanged(ChangeEventArgs e)
+    private async Task OnOwnerChanged(ChangeEventArgs e)
     {
-        if (Guid.TryParse(e.Value?.ToString(), out var id))
-            _selectedOwnerId = id;
+        if (!Guid.TryParse(e.Value?.ToString(), out var id) || id == _selectedOwnerId)
+            return;
+
+        _selectedOwnerId = id;
+
+        // A parent reservation must belong to the reservation's owner: switching owner
+        // invalidates the current link and the list of compatible parents.
+        _parentReservationId = null;
+        _compatibleParents = [];
+        if (_selectedStudio is not null && !_selectedStudio.RentableAlone)
+            await LoadCompatibleParents();
     }
 
     protected override void OnParametersSet()
     {
         if (EditReservation is not null)
         {
+            // When editing, the reservation keeps its original owner, whoever is signed in.
+            _selectedOwnerId = EditReservation.Owner.Id;
             _studioId = EditReservation.Studio.Id.ToString();
             _startDate = EditReservation.StartDate;
             _endDate = EditReservation.EndDate;
@@ -444,12 +455,22 @@
     {
         if (_startDate >= _endDate) return;
 
+        // Compatible parents are searched for the reservation's owner (the selected one),
+        // not the signed-in user: an admin has no owner record, and an owner may edit
+        // another owner's reservation.
+        if (_selectedOwnerId == Guid.Empty)
+        {
+            _compatibleParents = [];
+            _parentReservationId = null;
+            return;
+        }
+
         _loadingParents = true;
         try
         {
             _compatibleParents = (await Mediator.Send(
                 new EcbatanLocation.Application.Queries.GetCompatibleParents.GetCompatibleParentsQuery(
-                    CurrentOwnerId, _startDate, _endDate,
+                    _selectedOwnerId, _startDate, _endDate,
                     IsEdit ? EditReservation!.Id : null))).ToList();
 
             if (_parentReservationId.HasValue && !_compatibleParents.Any(p => p.Id == _parentReservationId))
